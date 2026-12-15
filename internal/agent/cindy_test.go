@@ -133,6 +133,121 @@ func TestCindyHasClosedWALAndUnreadable(t *testing.T) {
 	}
 }
 
+// #10324: while Cindy runs, its database and its non-empty -wal are
+// beside its -shm. Reading them to see whether magpie is added takes the
+// row in place, read-only, like any other reader of the running app's log:
+// no copy of the database (large enough to be shared, not just copied
+// once) is written to the temp folder, every poll included, and a row
+// Cindy writes after the first poll is read at once.
+func TestCindyHasLiveWALNoCopy(t *testing.T) {
+	tmp := t.TempDir()
+	for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(k, tmp)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cindy-local-v1.db")
+	gw := "http://127.0.0.1:3425"
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	for _, q := range []string{
+		`CREATE TABLE custom_providers (id text PRIMARY KEY, name text, runtimes text DEFAULT '{}')`,
+		`CREATE TABLE filler (b blob)`,
+		// a store large enough that OpenUntouched shares a copy of it
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO filler VALUES (zeroblob(?))`, 17<<20); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA journal_mode=WAL`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA wal_autocheckpoint=0`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO custom_providers VALUES ('p1', 'Other', '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(path + "-wal"); err != nil || fi.Size() == 0 {
+		t.Fatalf("fixture has no live -wal: %v", err)
+	}
+	if _, err := os.Stat(path + "-shm"); err != nil {
+		t.Fatalf("fixture has no -shm: %v", err)
+	}
+	copies := func() []string {
+		ps, _ := filepath.Glob(filepath.Join(tmp, "magpie-*"))
+		return ps
+	}
+	if has, known := cindyHas(path, gw); has || !known {
+		t.Fatalf("before the row: has %v known %v", has, known)
+	}
+	if _, err := db.Exec(`INSERT INTO custom_providers VALUES ('magpie', 'Magpie', '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	for round := range 3 {
+		if has, known := cindyHas(path, gw); !has || !known {
+			t.Fatalf("round %d: magpie's row in the live log not found (has %v known %v)", round, has, known)
+		}
+		if left := copies(); len(left) > 0 {
+			t.Fatalf("round %d: a copy of Cindy's database was written: %v", round, left)
+		}
+	}
+}
+
+// A log with no -shm beside it (Cindy stopped mid-write) is read from a
+// copy, Cindy's folder left exactly as it was, and the copy is gone once
+// the read is over.
+func TestCindyHasWALWithoutSHM(t *testing.T) {
+	tmp := t.TempDir()
+	for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(k, tmp)
+	}
+	src, dst := t.TempDir(), t.TempDir()
+	path := filepath.Join(src, "cindy-local-v1.db")
+	gw := "http://127.0.0.1:3425"
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`CREATE TABLE custom_providers (id text PRIMARY KEY, name text, runtimes text DEFAULT '{}')`,
+		`PRAGMA journal_mode=WAL`,
+		`PRAGMA wal_autocheckpoint=0`,
+		`INSERT INTO custom_providers VALUES ('magpie', 'Magpie', '{}')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := filepath.Join(dst, "cindy-local-v1.db")
+	for _, side := range []string{"", "-wal"} {
+		b, err := os.ReadFile(path + side)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target+side, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := dirNames(t, dst)
+	if has, known := cindyHas(target, gw); !has || !known {
+		t.Fatalf("log without -shm: has %v known %v", has, known)
+	}
+	if after := dirNames(t, dst); after != before {
+		t.Fatalf("Cindy's folder changed: %s -> %s", before, after)
+	}
+	if left, _ := filepath.Glob(filepath.Join(tmp, "magpie-*")); len(left) > 0 {
+		t.Fatalf("copy left behind: %v", left)
+	}
+}
+
 func dirNames(t *testing.T, dir string) string {
 	t.Helper()
 	es, err := os.ReadDir(dir)

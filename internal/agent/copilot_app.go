@@ -50,7 +50,6 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/sessions"
 	_ "github.com/yetone/magpie/internal/sqlitedb"
 )
 
@@ -262,12 +261,12 @@ func copilotAppWant(gw string) copilotAppWanted {
 }
 
 // copilotAppWired says GitHub Copilot's database at path has magpie's
-// row, read without writing a byte beside it.
+// row, read without copying it while Copilot runs (openAppDB).
 func copilotAppWired(path string) bool {
 	if _, err := os.Stat(path); err != nil {
 		return false
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := openAppDB(path)
 	if err != nil {
 		return false
 	}
@@ -286,7 +285,7 @@ func copilotAppPart(path string) string {
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := openAppDB(path)
 	if err != nil {
 		return ""
 	}

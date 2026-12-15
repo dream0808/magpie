@@ -103,7 +103,8 @@ func TestAionUiHas(t *testing.T) {
 		t.Fatal("another gateway's provider counted as magpie")
 	}
 	// AionUi still running: the row is in its log only (no checkpoint),
-	// read from a copy, AionUi's folder left as it was
+	// read in place, read-only through its -shm, AionUi's folder left as
+	// it was
 	before := dirNames(t, filepath.Dir(path))
 	aionuiRow(t, db, "m1", gw+"/v1")
 	if has, known := aionuiHas(path, gw); !has || !known {

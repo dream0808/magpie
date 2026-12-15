@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/sessions"
 	_ "github.com/yetone/magpie/internal/sqlitedb"
 )
 
@@ -56,17 +55,17 @@ func aionuiDir() string {
 }
 
 // aionuiHas reports whether AionUi's database at path has a provider whose
-// base URL is the gateway's. Read untouched, whether AionUi runs or not
-// (its database is in WAL mode; sessions.OpenUntouched); no database is
-// no, and one that can't be read is unknown (known false), never "not
-// added".
+// base URL is the gateway's. Read without copying a running AionUi's
+// database (openAppDB, in place read-only through its -shm, or a snapshot
+// of one that can't be read so); no database is no, and one that can't be
+// read is unknown (known false), never "not added".
 func aionuiHas(path, gw string) (has, known bool) {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return false, true
 	} else if err != nil {
 		return false, false
 	}
-	db, done, err := sessions.OpenUntouched(path)
+	db, done, err := openAppDB(path)
 	if err != nil {
 		return false, false
 	}

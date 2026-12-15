@@ -54,7 +54,6 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/sessions"
 	_ "github.com/yetone/magpie/internal/sqlitedb"
 )
 
@@ -193,14 +192,14 @@ func newMaxEntryFor(gw string) newMaxEntry {
 	return e
 }
 
-// newMaxReadApp reads the `app` row of the database at path without writing a
-// byte beside it: the row, whether there is one, and an error for a
-// database that couldn't be read.
+// newMaxReadApp reads the `app` row of the database at path without copying
+// it while NewMax runs (openAppDB): the row, whether there is one, and an
+// error for a database that couldn't be read.
 func newMaxReadApp(path string) (app []byte, had bool, err error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, false, err
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := openAppDB(path)
 	if err != nil {
 		return nil, false, err
 	}

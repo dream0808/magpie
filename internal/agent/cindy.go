@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/sessions"
 	_ "github.com/yetone/magpie/internal/sqlitedb"
 )
 
@@ -62,16 +61,17 @@ func CindyLink(url string) string {
 
 // cindyHas reports whether Cindy's database at path has magpie among its
 // custom providers: by the id or name the link gives it, or by the
-// gateway's address in its endpoints. Read untouched, whether Cindy runs or
-// not (sessions.OpenUntouched); no database is no, and one that can't be
-// read is unknown (known false), never "not added".
+// gateway's address in its endpoints. Read without copying a running
+// Cindy's database (openAppDB, in place read-only through its -shm), and
+// from a snapshot of one that can't be read so; no database is no, and one
+// that can't be read is unknown (known false), never "not added".
 func cindyHas(path, gw string) (has, known bool) {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return false, true
 	} else if err != nil {
 		return false, false
 	}
-	db, done, err := sessions.OpenUntouched(path)
+	db, done, err := openAppDB(path)
 	if err != nil {
 		return false, false
 	}

@@ -125,8 +125,8 @@ func TestCherryStudioHas(t *testing.T) {
 	if has, known := cherryHas(path, gw); has || !known {
 		t.Fatal("another gateway's provider counted as magpie")
 	}
-	// Cherry Studio still running: the row is in its log only, read from
-	// a copy, its folder left as it was
+	// Cherry Studio still running: the row is in its log only, read in
+	// place, read-only through its -shm, its folder left as it was
 	before := dirNames(t, filepath.Dir(path))
 	cherryRow(t, db, "magpie", gw+"/v1")
 	if has, known := cherryHas(path, gw); !has || !known {

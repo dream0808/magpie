@@ -109,7 +109,7 @@ func piDesktopPart(dir string) string {
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := openAppDB(path)
 	if err != nil {
 		return ""
 	}
@@ -229,7 +229,7 @@ func PIDesktopURL(a *Agent) string {
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := openAppDB(path)
 	if err != nil {
 		return ""
 	}
@@ -331,13 +331,13 @@ func piDesktopAlias(name string) string {
 }
 
 // piDesktopWired says PI-Desktop's database in dir has magpie's row, read
-// without writing a byte beside it.
+// without copying it while PI-Desktop runs (openAppDB).
 func piDesktopWired(dir string) bool {
 	path := filepath.Join(dir, "pi.sqlite")
 	if _, err := os.Stat(path); err != nil {
 		return false
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := openAppDB(path)
 	if err != nil {
 		return false
 	}

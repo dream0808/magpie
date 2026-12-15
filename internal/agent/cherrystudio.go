@@ -23,7 +23,6 @@ import (
 	"sync"
 
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/sessions"
 	_ "github.com/yetone/magpie/internal/sqlitedb"
 )
 
@@ -102,15 +101,17 @@ func cherryRan(dir string) bool {
 }
 
 // cherryHas reports whether Cherry Studio's database at path has a
-// provider whose base URL is the gateway's, read untouched (WAL mode,
-// sessions.OpenUntouched). One that can't be read is unknown.
+// provider whose base URL is the gateway's, read without copying it while
+// Cherry Studio runs (openAppDB, in place read-only through its -shm, or
+// a snapshot of one that can't be read so). One that can't be read is
+// unknown.
 func cherryHas(path, gw string) (has, known bool) {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return false, true
 	} else if err != nil {
 		return false, false
 	}
-	db, done, err := sessions.OpenUntouched(path)
+	db, done, err := openAppDB(path)
 	if err != nil {
 		return false, false
 	}

@@ -491,11 +491,13 @@ that opening the link completed the import. Lody exposes no public status
 reader: `Agent.Added` remains nil and the JSON row omits `added`. The GUI
 shows a confirmation hint for this unknown state; Cindy still reports its
 known true/false status. `Added` returns `(added, known)`: Cindy's
-databases are read without writing beside them (`sessions.OpenUntouched`,
-immutable with no WAL log, from a copy with one; a plain read-only open
-made `-wal` and `-shm` in Cindy's folder while it was closed), and one that
-can't be read, or a stopped WSL distro's, is unknown, never "not added"
-(`TestCindyHasClosedWALAndUnreadable`, `TestImportStatusUnreadableIsUnknown`).
+databases are read without copying a running Cindy's file (`openAppDB`:
+`sqlitedb.OpenReadOnly`, in place read-only through its `-shm` with a live
+log, immutable with no log, a snapshot only of a log with no `-shm` or a
+read-only open that fails, `sessions.OpenUntouched`; a plain read-only open
+made `-wal` and `-shm` in Cindy's folder while it was closed; #10324), and
+one that can't be read, or a stopped WSL distro's, is unknown, never "not added"
+(`TestCindyHasClosedWALAndUnreadable`, `TestCindyHasLiveWALNoCopy`, `TestImportStatusUnreadableIsUnknown`).
 Cindy's data folder (`Agent.Dir`, where the Library writes its Codex's
 `codex-home/config.toml`) is the cn build's `Cindy` or the global build's
 `CindyGlobal` under `os.UserConfigDir` (Electron's appData on every system
@@ -579,7 +581,7 @@ base URLs end in `/v1`. `TestAionUiLinkParsedAs2_2_2` runs the link through
 the parser copied byte for byte from 2.2.2's `app.asar`
 (`testdata/aionui/deeplink-2.2.2.js`). userData is `os.UserConfigDir()/AionUi`
 on every OS. `Added` reads `providers.base_url` for the gateway's address
-untouched (`sessions.OpenUntouched`), from the real 2.2.2 schema
+without copying a running AionUi's database (`openAppDB`), from the real 2.2.2 schema
 (`TestAionUiHas`). It keeps the last read while the database and its log
 keep their size and time, for 15 seconds at most. A database it can't read
 is unknown. Released 2.2.2 asks for an aionui.com sign-in before any page,
@@ -612,7 +614,8 @@ whose base64 spells `+` and `/`.
 userData is `os.UserConfigDir()/CherryStudio`, and each folder the user
 moved it to, from `~/.cherrystudio/boot-config.json`'s
 `app.user_data_path`. `Added` reads `user_provider.endpoint_configs` for
-the gateway's address, untouched (`sessions.OpenUntouched`), with the 2.1.10
+the gateway's address without copying a running Cherry Studio's database
+(`openAppDB`), with the 2.1.10
 schema in `TestCherryStudioHas`, and keeps the last read per database as
 AionUi's does (`dbStatus`). A database or boot-config it can't read, or a
 userData with 1.x's Local Storage and no database, is unknown.

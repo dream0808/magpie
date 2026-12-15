@@ -54,7 +54,6 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/sessions"
 	_ "github.com/yetone/magpie/internal/sqlitedb"
 )
 
@@ -288,13 +287,13 @@ func woxUnwire(list string, was json.RawMessage) (string, error) {
 }
 
 // woxRead is the AIProviders value in Wox's database at path ("" for no
-// row), read without writing a byte beside it; false when it can't be
-// read.
+// row), read without copying it while Wox runs (openAppDB); false when it
+// can't be read.
 func woxRead(path string) (string, bool) {
 	if _, err := os.Stat(path); err != nil {
 		return "", false
 	}
-	db, closeDB, err := sessions.OpenUntouched(path)
+	db, closeDB, err := openAppDB(path)
 	if err != nil {
 		return "", false
 	}
