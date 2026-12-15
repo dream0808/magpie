@@ -230,10 +230,15 @@ func lookCmdVar(n string) (string, bool) {
 
 // launchCmd is s's command and args as magpie starts it on this machine,
 // or in distro (whose HOME is distroHome's), and its environment's home
-// (homeEnv): each ~ and variable put in, and the telemetry opt-outs
-// (noTrack).
+// (homeEnv): each ~ and variable put in, the telemetry opt-outs
+// (noTrack), and on this machine an `npx -y pkg` run as the package
+// magpie has installed (npxDirect), so the check and the router start
+// its program too.
 func launchCmd(s *Server, distro string) (string, []string, map[string]string) {
 	s = noTrack(s)
+	if distro == "" {
+		s = npxDirect(s)
+	}
 	if !hasCmdVars(s) {
 		return s.Command, s.Args, s.Env
 	}

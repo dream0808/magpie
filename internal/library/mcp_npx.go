@@ -7,8 +7,8 @@ package library
 // beside a 51 MB server, ~92 MB of wrapper a server for each instance an
 // agent starts; Codex starts one a thread, 200 of them in #3885. Until
 // the package is installed, and for any npx line not read here, the
-// agent is given npx as the library has it; the library itself, and a
-// server's check, keep npx.
+// check and the router (launchCmd) are given npx as the library has it;
+// the library itself, and Copy config…, keep npx.
 
 import (
 	"context"
@@ -282,13 +282,21 @@ func realInstall(spec, npx, dir string, own map[string]string) error {
 func installCmd(ctx context.Context, spec, npx, dir string, own map[string]string) *exec.Cmd {
 	npm := "npm"
 	if strings.ContainsAny(npx, `/\`) {
-		npm = filepath.Join(filepath.Dir(npx), "npm")
+		beside := filepath.Join(filepath.Dir(npx), "npm")
 		if runtime.GOOS == "windows" {
-			npm += ".cmd"
+			beside += ".cmd"
 		}
-	} else if _, err := exec.LookPath(npm); err != nil {
-		if p := proc.FindTool(npm); p != "" {
-			npm = p
+		// an npx line naming a wrapper of some toolchain's has no npm
+		// beside it (#10296)
+		if st, err := os.Stat(beside); err == nil && !st.IsDir() {
+			npm = beside
+		}
+	}
+	if npm == "npm" {
+		if _, err := exec.LookPath(npm); err != nil {
+			if p := proc.FindTool(npm); p != "" {
+				npm = p
+			}
 		}
 	}
 	cmd := proc.CommandContext(ctx, npm, "install", "--prefix", dir, "--no-save", "--no-package-lock", "--no-audit", "--no-fund", "--loglevel=error", spec)

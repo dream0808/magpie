@@ -3,8 +3,10 @@ package library
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -240,4 +242,94 @@ func TestNpxInstallTakesTheRegistryInUse(t *testing.T) {
 	want(npxEnv(`C:\Program Files\nodejs\npx.cmd`, base, nil), "npm_config_registry", "https://npm.corp.example/")
 	want(npxEnv("node", base, nil), "npm_config_registry")
 	want(npxEnv("npx", base, map[string]string{"npm_config_registry": "https://own.example/"}), "npm_config_registry")
+}
+
+// #10296: the check and the router start a server on this machine through
+// launchCmd, so an `npx -y pkg` line magpie has the package installed for
+// starts its node program there too, not npx; a run in a WSL distro, and a
+// package not installed yet, keep npx.
+func TestLaunchCmdNpxDirect(t *testing.T) {
+	sandbox(t)
+	installs := make(chan string, 4)
+	npxInstall = func(spec, npx, dir string, _ map[string]string) error {
+		installs <- spec
+		return nil
+	}
+	t.Cleanup(func() { npxInstall = nil })
+	spec := "@acme/mcp@1.0.0"
+	dir := npxDir(spec)
+	pkg := filepath.Join(dir, "node_modules", "@acme", "mcp")
+	write(t, filepath.Join(pkg, "package.json"), `{"name":"@acme/mcp","bin":{"acme-mcp":"dist/cli.js"}}`)
+	write(t, filepath.Join(pkg, "dist", "cli.js"), "#!/usr/bin/env node\n")
+	write(t, filepath.Join(dir, ".installed"), spec+"\n")
+	bin := filepath.Join(pkg, "dist", "cli.js")
+
+	binDir := t.TempDir()
+	npx := filepath.Join(binDir, "npx")
+	node := filepath.Join(binDir, "node")
+	if runtime.GOOS == "windows" {
+		node += ".exe"
+	}
+	write(t, npx, "")
+	write(t, node, "")
+	srv := Server{Name: "acme", Transport: "stdio", Command: npx, Args: []string{"-y", spec, "--port", "0"}}
+
+	cmd, args, _ := launchCmd(&srv, "")
+	if cmd != node || !slices.Equal(args, []string{bin, "--port", "0"}) {
+		t.Fatalf("on this machine: %s %q, want %s %q", cmd, args, node, []string{bin, "--port", "0"})
+	}
+	if cmd, args, _ := launchCmd(&srv, "Ubuntu"); cmd != npx || !slices.Equal(args, srv.Args) {
+		t.Errorf("in WSL: %s %q, want npx as the library has it", cmd, args)
+	}
+	other := Server{Name: "other", Transport: "stdio", Command: npx, Args: []string{"-y", "@acme/other@1.0.0"}}
+	if cmd, args, _ := launchCmd(&other, ""); cmd != npx || !slices.Equal(args, other.Args) {
+		t.Errorf("not installed: %s %q, want npx", cmd, args)
+	}
+	select {
+	case got := <-installs:
+		if got != "@acme/other@1.0.0" {
+			t.Errorf("installed %q, want @acme/other@1.0.0", got)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the package not installed yet was never asked for")
+	}
+}
+
+// #10296: the npm beside an npx named by absolute path is used only when
+// it is there; an npx wrapper of another toolchain's, with no npm beside
+// it, falls back to npm on PATH.
+func TestInstallCmdFindsNpm(t *testing.T) {
+	root := t.TempDir()
+	withNpm := filepath.Join(root, "with")
+	npxWith := filepath.Join(withNpm, "npx")
+	sibling := filepath.Join(withNpm, "npm")
+	if runtime.GOOS == "windows" {
+		sibling += ".cmd"
+	}
+	write(t, npxWith, "")
+	write(t, sibling, "")
+	runs := func(cmd *exec.Cmd) string {
+		return strings.Join(append([]string{cmd.Path}, cmd.Args...), "\x00")
+	}
+	if got := runs(installCmd(context.Background(), "a", npxWith, t.TempDir(), nil)); !strings.Contains(got, sibling) {
+		t.Errorf("npm beside npx not chosen: %q", got)
+	}
+
+	bin := t.TempDir()
+	onPath := filepath.Join(bin, "npm")
+	if runtime.GOOS == "windows" {
+		onPath += ".cmd"
+	}
+	write(t, onPath, "")
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(onPath, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	noNpm := filepath.Join(root, "none")
+	write(t, filepath.Join(noNpm, "npx"), "")
+	if got := runs(installCmd(context.Background(), "a", filepath.Join(noNpm, "npx"), t.TempDir(), nil)); !strings.Contains(got, onPath) {
+		t.Errorf("npm on PATH not chosen with no npm beside npx: %q", got)
+	}
 }
