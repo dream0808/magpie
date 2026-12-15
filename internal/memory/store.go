@@ -508,7 +508,8 @@ func readShared() (*file, error) {
 		}
 		f.metaB = b
 		f.Projects, f.Digest, f.DigestFor, f.DigestNoWhy, f.Published, f.Dismissed, f.Removed, f.Declined = mt.Projects, mt.Digest, mt.DigestFor, mt.DigestNoWhy, mt.Published, mt.Dismissed, mt.Removed, mt.Declined
-		f.DismissedScoped = mt.DismissedScoped
+		f.Projects = canonicalProjects(f.Projects)
+		f.DismissedScoped = canonicalScoped(mt.DismissedScoped)
 		if mt.Written != nil {
 			f.written = mt.Written
 		}
@@ -946,9 +947,63 @@ func Modified() time.Time {
 
 // scopeOf is a front matter's scope: as written, since a project's holds
 // a path, but "global" in any case is Global, and none is Global too.
+// A folder's drive letter is read in its canonical case (#10327).
 func scopeOf(s string) string {
 	if s = strings.TrimSpace(s); s == "" || strings.EqualFold(s, Global) {
 		return Global
 	}
-	return s
+	return CanonicalScope(s)
+}
+
+// canonicalProjects is projects with each key in CanonicalProjectKey's
+// spelling: two spellings of one folder's key made one project, their
+// names and folders together (#10327).
+func canonicalProjects(in map[string]*Project) map[string]*Project {
+	if len(in) == 0 {
+		return in
+	}
+	out := make(map[string]*Project, len(in))
+	for _, k := range slices.Sorted(maps.Keys(in)) {
+		p := in[k]
+		ck := CanonicalProjectKey(k)
+		if p == nil {
+			if _, ok := out[ck]; !ok {
+				out[ck] = nil
+			}
+			continue
+		}
+		if q := out[ck]; q != nil {
+			if q.Name == "" {
+				q.Name = p.Name
+			}
+			for _, r := range p.Roots {
+				if r != "" && !slices.Contains(q.Roots, r) {
+					q.Roots = append(q.Roots, r)
+				}
+			}
+			continue
+		}
+		c := *p
+		c.Key = ck
+		out[ck] = &c
+	}
+	return out
+}
+
+// canonicalScoped is a map by scope with the keys in CanonicalScope's
+// spelling, the texts of two spellings of one scope together.
+func canonicalScoped(in map[string][]string) map[string][]string {
+	if len(in) == 0 {
+		return in
+	}
+	out := make(map[string][]string, len(in))
+	for _, k := range slices.Sorted(maps.Keys(in)) {
+		ck := CanonicalScope(k)
+		for _, t := range in[k] {
+			if !slices.Contains(out[ck], t) {
+				out[ck] = append(out[ck], t)
+			}
+		}
+	}
+	return out
 }

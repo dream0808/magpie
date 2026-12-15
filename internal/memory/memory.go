@@ -222,7 +222,8 @@ func dismiss(f *file, m *Memory) {
 		return
 	}
 	n := norm(m.Text)
-	if sc := f.DismissedScoped[m.Scope]; m.Scope != "" && !slices.Contains(sc, n) {
+	scope := CanonicalScope(m.Scope)
+	if sc := f.DismissedScoped[scope]; m.Scope != "" && !slices.Contains(sc, n) {
 		if f.DismissedScoped == nil {
 			f.DismissedScoped = map[string][]string{}
 		}
@@ -230,7 +231,7 @@ func dismiss(f *file, m *Memory) {
 		if len(sc) > maxDismissedScoped {
 			sc = sc[len(sc)-maxDismissedScoped:]
 		}
-		f.DismissedScoped[m.Scope] = sc
+		f.DismissedScoped[scope] = sc
 	}
 	if slices.Contains(f.Dismissed, n) {
 		return
@@ -255,7 +256,7 @@ func DismissedFor(proj *Project, n int) ([]string, error) {
 	g := f.DismissedScoped[Global]
 	var pr []string
 	if proj != nil && proj.Key != "" {
-		pr = f.DismissedScoped["project:"+proj.Key]
+		pr = f.DismissedScoped[ScopeOf(proj)]
 	}
 	// newest first, the two taken in turn
 	var out []string
@@ -425,7 +426,7 @@ func apply(m *Memory, in Input) {
 		m.Kind = strings.ToLower(strings.TrimSpace(*in.Kind))
 	}
 	if in.Scope != nil {
-		m.Scope = strings.TrimSpace(*in.Scope)
+		m.Scope = CanonicalScope(strings.TrimSpace(*in.Scope))
 	}
 	if in.Tags != nil {
 		m.Tags = CleanTags(*in.Tags)
@@ -475,6 +476,7 @@ func Save(in Input, origin string, src *Source, proj *Project) (m *Memory, added
 	}
 	if src != nil {
 		s := *src
+		s.Project = CanonicalProjectKey(s.Project)
 		if s.At.IsZero() {
 			s.At = t
 		}
@@ -494,7 +496,7 @@ func Save(in Input, origin string, src *Source, proj *Project) (m *Memory, added
 				}
 			}
 		}
-		if proj != nil && proj.Key != "" && m.Scope == "project:"+proj.Key {
+		if proj != nil && proj.Key != "" && m.Scope == ScopeOf(proj) {
 			notePro(f, proj)
 		}
 		for _, o := range f.Memories {
@@ -580,7 +582,7 @@ func confirmed(scope string, ss []Source) bool {
 		}
 		sessions[s.Agent+"/"+s.Session] = true
 		if s.Project != "" {
-			projects[s.Project] = true
+			projects[CanonicalProjectKey(s.Project)] = true
 		}
 	}
 	return len(sessions) >= Confirms && (scope != Global || len(projects) >= Confirms)
@@ -609,11 +611,22 @@ func notePro(f *file, p *Project) {
 	if f.Projects == nil {
 		f.Projects = map[string]*Project{}
 	}
-	have := f.Projects[p.Key]
+	key := CanonicalProjectKey(p.Key)
+	have := f.Projects[key]
 	if have == nil {
-		have = &Project{Key: p.Key, Name: p.Name}
-		f.Projects[p.Key] = have
+		for k, old := range f.Projects {
+			if CanonicalProjectKey(k) == key {
+				have = old
+				delete(f.Projects, k)
+				break
+			}
+		}
 	}
+	if have == nil {
+		have = &Project{Key: key, Name: p.Name}
+	}
+	have.Key = key
+	f.Projects[key] = have
 	if have.Name == "" {
 		have.Name = p.Name
 	}

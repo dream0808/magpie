@@ -9,6 +9,38 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
+// CanonicalProjectKey is a project key in its one spelling: a folder's
+// `dir:` key names a Windows drive in upper case (`dir:D:/Projects/Demo`
+// for `dir:d:/Projects/Demo`), while the rest of the path keeps its case,
+// which other systems' folders need (#10327). Every other key is as it is.
+func CanonicalProjectKey(key string) string {
+	d, ok := strings.CutPrefix(key, "dir:")
+	if !ok || len(d) < 2 || d[1] != ':' || d[0] < 'a' || d[0] > 'z' {
+		return key
+	}
+	return "dir:" + strings.ToUpper(d[:1]) + d[1:]
+}
+
+// CanonicalScope is scope with a project's key in CanonicalProjectKey's
+// spelling.
+func CanonicalScope(scope string) string {
+	if k, ok := strings.CutPrefix(scope, "project:"); ok {
+		return "project:" + CanonicalProjectKey(k)
+	}
+	return scope
+}
+
+// dirKey is a folder's project key, its drive letter in upper case.
+func dirKey(dir string) string {
+	return CanonicalProjectKey("dir:" + filepath.ToSlash(dir))
+}
+
+// pathKey is a folder as compared with another folder's path: only a
+// Windows drive letter's case is set aside.
+func pathKey(p string) string {
+	return CanonicalProjectKey("dir:" + filepath.ToSlash(filepath.Clean(p)))
+}
+
 // ProjectOf is the project a folder belongs to: the git repository it is
 // in, keyed by its origin remote (host/owner/repo), so every clone and
 // worktree of one repository is one project; a repository with no remote
@@ -22,7 +54,7 @@ func ProjectOf(dir string) *Project {
 	dir = filepath.Clean(dir)
 	root, common := gitRoot(dir)
 	if root == "" {
-		return &Project{Key: "dir:" + filepath.ToSlash(dir), Name: filepath.Base(dir), Roots: []string{dir}}
+		return &Project{Key: dirKey(dir), Name: filepath.Base(dir), Roots: []string{dir}}
 	}
 	if u := originURL(filepath.Join(common, "config")); u != "" {
 		if key := RemoteKey(u); key != "" {
@@ -35,7 +67,7 @@ func ProjectOf(dir string) *Project {
 	if filepath.Base(common) == ".git" {
 		main = filepath.Dir(common)
 	}
-	return &Project{Key: "dir:" + filepath.ToSlash(main), Name: filepath.Base(main), Roots: []string{root}}
+	return &Project{Key: dirKey(main), Name: filepath.Base(main), Roots: []string{root}}
 }
 
 // gitRoot is the folder holding the .git git finds from dir, and the
@@ -151,5 +183,5 @@ func ScopeOf(p *Project) string {
 	if p == nil || p.Key == "" {
 		return ""
 	}
-	return "project:" + p.Key
+	return "project:" + CanonicalProjectKey(p.Key)
 }

@@ -4,8 +4,100 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
+
+// #10327: a folder's project key names a Windows drive in one case, the
+// rest of the path kept as written; an input scope is unified the same
+// way.
+func TestScopeOfKeepsOneDriveLetterCase(t *testing.T) {
+	if got := ScopeOf(&Project{Key: "dir:d:/Projects/Demo"}); got != "project:dir:D:/Projects/Demo" {
+		t.Errorf("ScopeOf = %q", got)
+	}
+	if got := ScopeOf(&Project{Key: "dir:D:/projects/Demo"}); got != "project:dir:D:/projects/Demo" {
+		t.Errorf("ScopeOf kept not the path's case: %q", got)
+	}
+	fresh(t)
+	if m := save(t, "Builds use pnpm.", Fact, "project:dir:d:/Projects/Demo"); m.Scope != "project:dir:D:/Projects/Demo" {
+		t.Errorf("saved under scope %q", m.Scope)
+	}
+}
+
+// On Windows the same folder with its drive letter in another case is
+// one project.
+func TestProjectOfDriveLetterCase(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows drive letters")
+	}
+	dir := filepath.Join(t.TempDir(), "Demo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	low := strings.ToLower(dir[:1]) + dir[1:]
+	a, b := ProjectOf(dir), ProjectOf(low)
+	slash := filepath.ToSlash(dir)
+	want := "dir:" + strings.ToUpper(slash[:1]) + slash[1:]
+	if a == nil || b == nil || a.Key != b.Key || a.Key != want {
+		t.Fatalf("ProjectOf: %+v vs %+v", a, b)
+	}
+}
+
+// #10327: a project kept before drive letters were unified is read as
+// the one project: its memory is found with either spelling, its
+// folders stay, and saving under the same project merges with it.
+func TestLegacyDriveLetterProjectIsReadCanonical(t *testing.T) {
+	fresh(t)
+	if err := os.MkdirAll(Dir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(Dir(), "meta.json"), `{"version":1,"projects":{"dir:d:/Projects/Demo":{"key":"dir:d:/Projects/Demo","name":"Demo","roots":["d:/Projects/Demo"]}}}`)
+	put(t, filepath.Join(Dir(), "m1.md"), "---\nkind: fact\nscope: project:dir:d:/Projects/Demo\nstatus: active\n---\n\nBuilds use pnpm.\n")
+	ms, ps, err := All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ms) != 1 || ms[0].Scope != "project:dir:D:/Projects/Demo" {
+		t.Fatalf("memories: %+v", ms)
+	}
+	if p := ps["dir:D:/Projects/Demo"]; p == nil || p.Name != "Demo" || len(p.Roots) != 1 || p.Roots[0] != "d:/Projects/Demo" {
+		t.Fatalf("projects: %+v", ps)
+	}
+	if _, old := ps["dir:d:/Projects/Demo"]; old {
+		t.Fatalf("an old spelling stayed a project of its own: %+v", ps)
+	}
+	hits, err := Search(Query{Scopes: []string{"project:dir:D:/Projects/Demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Text != "Builds use pnpm." {
+		t.Fatalf("search: %+v", hits)
+	}
+	m, added, err := Save(Input{Text: str("Builds use pnpm."), Kind: str(Fact), Scope: str("project:dir:d:/Projects/Demo")}, FromAgent, nil,
+		&Project{Key: "dir:d:/Projects/Demo", Name: "Demo", Roots: []string{"d:/Projects/Demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added || m.ID != "m1" || m.Scope != "project:dir:D:/Projects/Demo" {
+		t.Fatalf("save made %+v, added %v", m, added)
+	}
+	if all, _, _ := All(); len(all) != 1 || all[0].Scope != "project:dir:D:/Projects/Demo" {
+		t.Fatalf("after saving: %+v", all)
+	}
+}
+
+// A session's folder is found in its project though its drive letter is
+// written in another case; the rest of the path still tells folders on
+// a case-sensitive file system apart.
+func TestProjectAtIgnoresDriveLetterCase(t *testing.T) {
+	f := &file{Projects: map[string]*Project{"dir:D:/Projects/Demo": {Key: "dir:D:/Projects/Demo", Roots: []string{"D:/Projects/Demo"}}}}
+	if k := projectAt(f, "d:/Projects/Demo/internal"); k != "dir:D:/Projects/Demo" {
+		t.Errorf("a lower-case drive: %q", k)
+	}
+	if k := projectAt(f, "D:/projects/Demo"); k != "" {
+		t.Errorf("another folder's case matched: %q", k)
+	}
+}
 
 func TestRemoteKey(t *testing.T) {
 	for in, want := range map[string]string{

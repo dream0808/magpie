@@ -327,7 +327,7 @@ func digestOf(f *file, agent string) string {
 	// every scope, including projects synced from another computer
 	secs = maps.Clone(secs)
 	for scope := range secs {
-		if key, ok := strings.CutPrefix(scope, "project:"); ok && !projectHere(f.Projects[key]) {
+		if key, ok := strings.CutPrefix(scope, "project:"); ok && !projectHere(projectIn(f.Projects, key)) {
 			delete(secs, scope)
 		}
 	}
@@ -413,10 +413,19 @@ func partHead(f *file, scope string) string {
 	case strings.HasPrefix(scope, "project:"):
 		key := strings.TrimPrefix(scope, "project:")
 		where := key
-		if p := f.Projects[key]; p != nil && len(p.Roots) > 0 {
+		if p := projectIn(f.Projects, key); p != nil && len(p.Roots) > 0 {
 			where = strings.Join(p.Roots, ", ")
 		}
 		return "When working in " + where + ":\n"
 	}
 	return ""
+}
+
+// projectIn is projects[key], also when its entry was kept under an
+// older spelling of the key (#10327).
+func projectIn(projects map[string]*Project, key string) *Project {
+	if p := projects[key]; p != nil {
+		return p
+	}
+	return projects[CanonicalProjectKey(key)]
 }

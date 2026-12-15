@@ -5,7 +5,6 @@ import (
 	"errors"
 	"hash/maphash"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -65,7 +64,7 @@ func projectOfScope(s string) string {
 	if !ok {
 		return ""
 	}
-	return k
+	return CanonicalProjectKey(k)
 }
 
 func globalSuggestions(f *file) []Suggestion {
@@ -279,13 +278,13 @@ func projectAt(f *file, dir string) string {
 	if dir == "" {
 		return ""
 	}
-	dir = filepath.Clean(dir)
+	dk := pathKey(dir)
 	best, at := "", 0
 	for k, p := range f.Projects {
 		for _, r := range p.Roots {
-			r = filepath.Clean(r)
-			if (dir == r || strings.HasPrefix(dir, r+string(filepath.Separator))) && len(r) > at {
-				best, at = k, len(r)
+			rk := pathKey(r)
+			if (dk == rk || strings.HasPrefix(dk, rk+"/")) && len(rk) > at {
+				best, at = k, len(rk)
 			}
 		}
 	}
