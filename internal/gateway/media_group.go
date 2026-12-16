@@ -109,15 +109,24 @@ func servesKind(kind string) func(p provider.Provider, model string) bool {
 
 // RetrievalModels are the embedding or rerank models, kind's, p serves
 // on /v1/embeddings or /v1/rerank by their own ids: those its fetched
-// list says are of that API (catalog.LiveServing), then those its preset
-// names (PlanRetrieval), each id once. They need no pick: the routes take
+// list says are of that API (catalog.LiveServing), those its plugin
+// lists (PluginRetrievalModels), then those its preset names
+// (PlanRetrieval), each id once. They need no pick: the routes take
 // them as listed.
 func RetrievalModels(p provider.Provider, kind string) []catalog.Model {
 	ms := slices.Clone(catalog.LiveServing(p.ID, kind))
-	for _, m := range p.PlanRetrieval(kind) {
+	add := func(m catalog.Model) {
 		if !slices.ContainsFunc(ms, func(x catalog.Model) bool { return x.ID == m.ID }) {
 			ms = append(ms, m)
 		}
+	}
+	// a plugin's chat list leaves out the models that serve only another
+	// API (pluginTalks, #3279), so its own list is read here too (#10417)
+	for _, m := range p.PluginRetrievalModels(kind) {
+		add(m)
+	}
+	for _, m := range p.PlanRetrieval(kind) {
+		add(m)
 	}
 	return ms
 }

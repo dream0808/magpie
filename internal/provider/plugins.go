@@ -584,16 +584,53 @@ func PluginServing(p Provider, model string) (kind string, found bool) {
 	if !ok {
 		return "", false
 	}
-	kind = catalog.ServesOf(m.ID)
+	return pluginServesKind(m), true
+}
+
+// pluginServesKind is the audio or retrieval API m is made for as its
+// plugin says what it gives: a model that gives audio alone is speech
+// whatever its id says; one that gives audio beside something else, or
+// says it gives no audio, is never speech, so a chat model that also
+// speaks stays a chat model; any other is what its id says
+// (catalog.ServesOf).
+func pluginServesKind(m plugin.Model) string {
+	kind := catalog.ServesOf(m.ID)
 	if m.OutputsSaid {
 		if len(m.Outputs) == 1 && m.Outputs[0] == "audio" {
-			return catalog.ServesSpeech, true
+			return catalog.ServesSpeech
 		}
 		if kind == catalog.ServesSpeech || slices.Contains(m.Outputs, "audio") {
-			return "", true
+			return ""
 		}
 	}
-	return kind, true
+	return kind
+}
+
+// PluginRetrievalModels are the embedding or rerank models kind's that
+// p's plugin lists, by PluginServing's rule for each: the models a
+// plugin's chat list leaves out, as they give no text (pluginTalks,
+// #3279), read from its own list as AudioModelsWithAvailable reads the
+// speech ones (#10417).
+func (p Provider) PluginRetrievalModels(kind string) []catalog.Model {
+	if !p.IsPlugin() {
+		return nil
+	}
+	pp := *p.Account.plugin
+	if cur, ok := PluginOf(p.ID); ok {
+		pp = cur
+	}
+	var out []catalog.Model
+	for _, m := range pp.Models {
+		if pluginServesKind(m) != kind {
+			continue
+		}
+		name := m.Name
+		if name == "" {
+			name = m.ID
+		}
+		out = append(out, catalog.Model{ID: m.ID, Name: name, Serves: kind})
+	}
+	return out
 }
 
 // pluginPrice is m's price as its plugin gives it (m.Cost), if it gives
