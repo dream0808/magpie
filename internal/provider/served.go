@@ -324,3 +324,24 @@ func cardsServed(subs, plans, balances []SubscriptionQuota, served map[string]ti
 	}
 	return out
 }
+
+// cardsServedIn is cardsServed for cards of every kind in one list, as
+// CachedCards gives them (Kind set, From "" for this computer's own): each
+// local card's LastServedAt from served, a remote magpie's card as it is.
+func cardsServedIn(cards []SubscriptionQuota, served map[string]time.Time) []SubscriptionQuota {
+	if len(served) == 0 {
+		return cards
+	}
+	by := servedBy{served: served}
+	out := make([]SubscriptionQuota, len(cards))
+	for i, q := range cards {
+		if q.From == "" {
+			if at := by.at(q.Provider, q.Kind, q.User); !at.IsZero() {
+				t := at.UTC()
+				q.LastServedAt = &t
+			}
+		}
+		out[i] = q
+	}
+	return out
+}

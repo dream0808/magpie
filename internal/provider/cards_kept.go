@@ -410,10 +410,13 @@ type keyReading struct {
 	seq     uint64 // quotaReading's, begun as it was asked
 }
 
-// PeerCards are the cards another magpie is told to weigh
-// (/v1/magpie/quotas/cards): CachedCards without the accounts here the
-// user left off (cardsToldPeers).
-func PeerCards(now time.Time) []SubscriptionQuota { return cardsToldPeers(CachedCards(now)) }
+// PeerCards are the cards another magpie is told to weigh and to show
+// which account is in use (/v1/magpie/quotas/cards): CachedCards without
+// the accounts here the user left off (cardsToldPeers), each local card
+// with LastServedAt from LastServed as Quotas has it (#10444).
+func PeerCards(now time.Time) []SubscriptionQuota {
+	return cardsServedIn(cardsToldPeers(CachedCards(now)), LastServed())
+}
 
 // cardsToldPeers is cards without the accounts here the user left off. Routing
 // here never picks such an account, and a peer's RemoteSeat picks the
