@@ -5747,6 +5747,9 @@ goes through the whole-reply path as a JSON reply from the remote would.
 - A remote that answers JSON anyway is read as before.
 - Memory is what a whole reply costs: one gathered Message, one event
   at most 32 MB (`readSSE`).
+- SSE lines end at CRLF, CR or LF (`splitSSELines`): a keepalive comment
+  ending in a lone CR leaves the next `data:` line to be read as its own
+  event (#10520).
 - With the stream, a remote that fails after the model began to answer
   ends the request with that error instead of trying another account
   itself, as a streaming client's request already does.

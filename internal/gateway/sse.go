@@ -31,6 +31,7 @@ func readSSEAlive(r io.Reader, fn func(event, data string) error, alive func()) 
 	defer readSSELines.Put(held)
 	sc := bufio.NewScanner(r)
 	sc.Buffer((*held)[:0], 32<<20)
+	sc.Split(splitSSELines)
 	var event string
 	var named []string // the stream's event names, each made a string once
 	var data []byte    // the event's data lines, joined with newlines
@@ -72,6 +73,26 @@ func readSSEAlive(r io.Reader, fn func(event, data string) error, alive func()) 
 		return err
 	}
 	return sc.Err()
+}
+
+// splitSSELines is bufio.ScanLines with SSE's other line ending: a line
+// ends at CRLF, a lone CR or LF (WHATWG SSE), so a keepalive ending in a
+// lone CR doesn't fold the next data line into the comment (#10520).
+func splitSSELines(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	if i := bytes.IndexAny(data, "\r\n"); i >= 0 {
+		if data[i] == '\r' && i+1 == len(data) && !atEOF {
+			return 0, nil, nil // a CRLF may have its LF next
+		}
+		advance = i + 1
+		if data[i] == '\r' && i+1 < len(data) && data[i+1] == '\n' {
+			advance = i + 2
+		}
+		return advance, data[:i], nil
+	}
+	if atEOF && len(data) > 0 {
+		return len(data), data, nil
+	}
+	return 0, nil, nil
 }
 
 // eventName is v as a string, the one named has if it has it: a stream
